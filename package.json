@@ -1,0 +1,18 @@
+{
+  "name": "school-van-tracker-server",
+  "version": "1.0.0",
+  "description": "Open-source real-time school van location tracking server (Express + WebSocket + SQLite + Leaflet/OSM)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,6 @@
+# Replace van.yourschool.org with your real domain pointing to this server.
+# Caddy automatically provisions free Let's Encrypt HTTPS + WSS certificates
+# and proxies both REST (/api/*) and WebSockets (/ws) to Node on port 3000.
+van.yourschool.org {
+    reverse_proxy localhost:3000
+}

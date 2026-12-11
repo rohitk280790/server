@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>School Van Live Tracker — OpenStreetMap</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --text: #16202a;
+      --muted: #5a6877;
+      --border: #dce3eb;
+      --accent: #0b6efd;
+      --live: #15803d;
+      --live-bg: #dcfce7;
+      --offline: #475569;
+      --offline-bg: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      block-size: 100dvh;
+    }
+
+    header {
+      background: var(--surface);
+      border-block-end: 1px solid var(--border);
+      padding-block: 0.75rem;
+      padding-inline: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: safe center;
+      gap: 0.75rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: 700;
+      font-size: clamp(1rem, 0.9rem + 0.5vw, 1.25rem);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-inline-start: auto;
+    }
+
+    input, button {
+      font: inherit;
+      padding-block: 0.45rem;
+      padding-inline: 0.75rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--border);
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    button.secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      min-block-size: 0;
+    }
+
+    aside {
+      background: var(--surface);
+      border-inline-end: 1px solid var(--border);
+      padding: 1rem;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.92rem;
+    }
+
+    .label {
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding-block: 0.2rem;
+      padding-inline: 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      inline-size: fit-content;
+    }
+
+    .badge.live {
+      background: var(--live-bg);
+      color: var(--live);
+    }
+
+    .badge.offline {
+      background: var(--offline-bg);
+      color: var(--offline);
+    }
+
+    #map {
+      inline-size: 100%;
+      block-size: 100%;
+      min-block-size: 280px;
+    }
+
+    @media (max-width: 780px) {
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+      aside {
+        border-inline-end: none;
+        border-block-end: 1px solid var(--border);
+        max-block-size: 38dvh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">School Van Live Tracker (OpenStreetMap)</div>
+    <div class="controls">
+      <label for="vanIdInput" class="label">Van IDs:</label>
+      <input id="vanIdInput" value="VAN-101" size="18" placeholder="VAN-101, VAN-102 or *" />
+      <button id="trackBtn" type="button">Track Van(s)</button>
+      <button id="simBtn" class="secondary" type="button">Simulate Demo Driver</button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <div class="card">
+        <strong>Tracked Vans</strong>
+        <div id="vansList" class="label">Waiting for vans...</div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <strong id="vanTitle">VAN-101</strong>
+          <span id="statusBadge" class="badge offline">OFFLINE</span>
+        </div>
+        <div class="row"><span class="label">Driver</span><span id="driverName">-</span></div>
+        <div class="row"><span class="label">Speed</span><span id="speedVal">0 km/h</span></div>
+        <div class="row"><span class="label">Coordinates</span><span id="coordVal">-</span></div>
+        <div class="row"><span class="label">Last Update</span><span id="updatedVal">-</span></div>
+      </div>
+
+      <div class="card">
+        <strong>Route Stops</strong>
+        <div id="stopsList" class="label">No stops configured.</div>
+      </div>
+
+      <div class="card">
+        <strong>Open-Source Stack</strong>
+        <span class="label">
+          Map: OpenStreetMap + Leaflet (Web) / osmdroid (Android)<br />
+          Sync: Node.js + WebSocket + SQLite
+        </span>
+      </div>
+    </aside>
+
+    <div id="map" aria-label="Live school van map"></div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    const map = L.map('map').setView([28.6139, 77.2090], 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const PALETTE = ['#0b6efd', '#d97706', '#059669', '#7c3aed', '#dc2626'];
+    const vanLayers = new Map();
+    let selectedVanId = 'VAN-101';
+    let ws = null;
+    let simTimer = null;
+
+    const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+    function formatRelative(ts) {
+      if (!ts) return 'Never';
+      const diffSec = Math.round((ts - Date.now()) / 1000);
+      if (Math.abs(diffSec) < 60) return rtf.format(diffSec, 'second');
+      return rtf.format(Math.round(diffSec / 60), 'minute');
+    }
+
+    function parseVanIds(raw) {
+      const items = String(raw || '').split(/[\s,;]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+      return items.length > 0 ? [...new Set(items)] : ['VAN-101'];
+    }
+
+    function clearMapLayers() {
+      for (const entry of vanLayers.values()) {
+        if (entry.marker) map.removeLayer(entry.marker);
+        if (entry.trailLine) map.removeLayer(entry.trailLine);
+        entry.stopMarkers.forEach((m) => map.removeLayer(m));
+      }
+      vanLayers.clear();
+    }
+
+    function ensureVanEntry(vanId) {
+      if (vanLayers.has(vanId)) return vanLayers.get(vanId);
+      const color = PALETTE[vanLayers.size % PALETTE.length];
+      const entry = {
+        vanId,
+        color,
+        van: null,
+        stops: [],
+        marker: null,
+        trailLine: L.polyline([], { color, weight: 4, opacity: 0.78 }).addTo(map),
+        stopMarkers: []
+      };
+      vanLayers.set(vanId, entry);
+      return entry;
+    }
+
+    function renderVansSidebar() {
+      const container = document.getElementById('vansList');
+      if (vanLayers.size === 0) {
+        container.textContent = 'Waiting for vans...';
+        return;
+      }
+      container.innerHTML = '';
+      for (const entry of vanLayers.values()) {
+        const van = entry.van || { vanId: entry.vanId, isLive: false };
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = entry.vanId === selectedVanId ? '' : 'secondary';
+        btn.style.marginInlineEnd = '0.35rem';
+        btn.style.marginBlockEnd = '0.35rem';
+        btn.textContent = `${van.vanId}${van.isLive ? ' • LIVE' : ''}`;
+        btn.addEventListener('click', () => {
+          selectedVanId = entry.vanId;
+          renderVansSidebar();
+          if (entry.van) {
+            renderSelectedDetails(entry.van, entry.stops);
+            if (entry.van.lat != null && entry.van.lng != null) {
+              map.panTo([entry.van.lat, entry.van.lng]);
+            }
+          }
+        });
+        container.appendChild(btn);
+      }
+    }
+
+    function renderSelectedDetails(van, stops) {
+      document.getElementById('vanTitle').textContent = van.name ? `${van.vanId} — ${van.name}` : van.vanId;
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = van.isLive ? 'LIVE' : 'OFFLINE';
+      badge.className = `badge ${van.isLive ? 'live' : 'offline'}`;
+      document.getElementById('driverName').textContent = van.driverName || '-';
+      document.getElementById('speedVal').textContent = `${Number(van.speedKmh || 0).toFixed(1)} km/h`;
+      document.getElementById('coordVal').textContent =
+        van.lat != null && van.lng != null ? `${van.lat.toFixed(5)}, ${van.lng.toFixed(5)}` : '-';
+      document.getElementById('updatedVal').textContent = formatRelative(van.updatedAt);
+
+      const list = document.getElementById('stopsList');
+      if (!stops || stops.length === 0) {
+        list.textContent = 'No stops configured.';
+      } else {
+        list.innerHTML = '';
+        stops.forEach((stop) => {
+          const div = document.createElement('div');
+          div.textContent = `${stop.seq}. ${stop.name}`;
+          list.appendChild(div);
+        });
+      }
+    }
+
+    function renderVan(van, panIfSelected) {
+      const entry = ensureVanEntry(van.vanId);
+      entry.van = van;
+      if (van.lat != null && van.lng != null) {
+        const latLng = [van.lat, van.lng];
+        if (!entry.marker) {
+          const icon = L.divIcon({
+            className: 'van-marker',
+            html: `<div style="background:${entry.color};border:3px solid #1e293b;border-radius:50%;width:22px;height:22px;box-shadow:0 2px 6px rgba(0,0,0,.35);"></div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+          });
+          entry.marker = L.marker(latLng, { icon }).addTo(map);
+          entry.marker.on('click', () => {
+            selectedVanId = van.vanId;
+            renderVansSidebar();
+            renderSelectedDetails(van, entry.stops);
+          });
+        } else {
+          entry.marker.setLatLng(latLng);
+        }
+        entry.marker.bindPopup(`<b>${van.vanId}</b><br/>Speed: ${Number(van.speedKmh || 0).toFixed(1)} km/h`);
+        if (panIfSelected && van.vanId === selectedVanId) {
+          map.panTo(latLng);
+        }
+      }
+      renderVansSidebar();
+      if (van.vanId === selectedVanId) {
+        renderSelectedDetails(van, entry.stops);
+      }
+    }
+
+    function renderStops(entry, stops) {
+      entry.stops = stops || [];
+      entry.stopMarkers.forEach((m) => map.removeLayer(m));
+      entry.stopMarkers = [];
+      entry.stops.forEach((stop) => {
+        const marker = L.circleMarker([stop.lat, stop.lng], {
+          radius: 7,
+          color: '#1e293b',
+          fillColor: '#10b981',
+          fillOpacity: 0.9,
+          weight: 2
+        }).addTo(map).bindPopup(`${entry.vanId} • Stop ${stop.seq}: ${stop.name}`);
+        entry.stopMarkers.push(marker);
+      });
+    }
+
+    function connectWs(vanIds) {
+      if (ws) ws.close();
+      clearMapLayers();
+      selectedVanId = vanIds[0] === '*' ? 'VAN-101' : vanIds[0];
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({ type: 'subscribe', vanIds }));
+      });
+      ws.addEventListener('message', (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'van_state') {
+          const entry = ensureVanEntry(msg.van.vanId);
+          renderStops(entry, msg.stops || []);
+          const pts = (msg.trail || []).map((p) => [p.lat, p.lng]);
+          entry.trailLine.setLatLngs(pts);
+          renderVan(msg.van, true);
+        } else if (msg.type === 'location_update') {
+          const entry = ensureVanEntry(msg.van.vanId);
+          entry.trailLine.addLatLng([msg.van.lat, msg.van.lng]);
+          renderVan(msg.van, true);
+        } else if (msg.type === 'van_status') {
+          renderVan(msg.van, false);
+        }
+      });
+    }
+
+    document.getElementById('trackBtn').addEventListener('click', () => {
+      connectWs(parseVanIds(document.getElementById('vanIdInput').value));
+    });
+
+    document.getElementById('simBtn').addEventListener('click', () => {
+      const btn = document.getElementById('simBtn');
+      const firstId = parseVanIds(document.getElementById('vanIdInput').value)[0];
+      const vanId = firstId === '*' ? 'VAN-101' : firstId;
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+        btn.textContent = 'Simulate Demo Driver';
+        fetch(`/api/vans/${encodeURIComponent(vanId)}/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ driverPin: '1234' })
+        });
+        return;
+      }
+
+      btn.textContent = 'Stop Demo Driver';
+      let step = 0;
+      const sendSimPoint = () => {
+        step += 1;
+        const lat = 28.6139 + Math.sin(step * 0.25) * 0.004 + step * 0.0003;
+        const lng = 77.2090 + Math.cos(step * 0.25) * 0.004 + step * 0.0003;
+        fetch(`/api/vans/${encodeURIComponent(vanId)}/location`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            driverPin: '1234',
+            driverName: 'Demo Driver',
+            lat,
+            lng,
+            speedKmh: 28 + (step % 12),
+            bearing: (step * 25) % 360,
+            accuracyMeters: 5
+          })
+        });
+      };
+      sendSimPoint();
+      simTimer = setInterval(sendSimPoint, 2000);
+    });
+
+    setInterval(() => {
+      const entry = vanLayers.get(selectedVanId);
+      if (entry && entry.van) {
+        document.getElementById('updatedVal').textContent = formatRelative(entry.van.updatedAt);
+      }
+    }, 1000);
+
+    connectWs(['VAN-101']);
+  </script>
+</body>
+</html>
