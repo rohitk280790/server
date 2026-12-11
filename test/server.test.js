@@ -162,3 +162,50 @@ test('parent can subscribe to multiple specific van IDs and ignore others', asyn
     await closeTestServer(ctx);
   }
 });
+
+test('route stops can be set/changed and trail cleared with live WebSocket broadcast', async () => {
+  const ctx = await startTestServer();
+  const parentWs = new WebSocket(ctx.wsUrl);
+  try {
+    await new Promise((resolve) => parentWs.once('open', resolve));
+    const initPromise = waitForMessage(parentWs, (m) => m.type === 'van_state');
+    parentWs.send(JSON.stringify({ type: 'subscribe', vanId: 'VAN-404' }));
+    await initPromise;
+
+    const stopsPromise = waitForMessage(parentWs, (m) => m.type === 'van_stops');
+    const putRes = await fetch(`${ctx.baseUrl}/api/vans/VAN-404/stops`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        driverPin: '9876',
+        stops: [
+          { seq: 1, name: 'School Gate', lat: 28.61, lng: 77.20 },
+          { seq: 2, name: 'Oak Street', lat: 28.62, lng: 77.21 }
+        ]
+      })
+    });
+    assert.equal(putRes.status, 200);
+    const stopsMsg = await stopsPromise;
+    assert.equal(stopsMsg.stops.length, 2);
+    assert.equal(stopsMsg.stops[1].name, 'Oak Street');
+
+    await fetch(`${ctx.baseUrl}/api/vans/VAN-404/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ driverPin: '9876', lat: 28.615, lng: 77.205 })
+    });
+
+    const clearPromise = waitForMessage(parentWs, (m) => m.type === 'trail_cleared');
+    const delRes = await fetch(`${ctx.baseUrl}/api/vans/VAN-404/history`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ driverPin: '9876' })
+    });
+    assert.equal(delRes.status, 200);
+    const clearMsg = await clearPromise;
+    assert.equal(clearMsg.vanId, 'VAN-404');
+  } finally {
+    parentWs.terminate();
+    await closeTestServer(ctx);
+  }
+});

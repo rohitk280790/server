@@ -182,7 +182,7 @@ class VanStore {
     return this.getVan(id);
   }
 
-  verifyOrRegisterVanForDriver(vanId, driverPin, driverName) {
+  verifyOrRegisterVanForDriver(vanId, driverPin, driverName, defaultLive = 1) {
     const id = normalizeVanId(vanId);
     const pin = String(driverPin || '').trim();
     if (!id || !pin) {
@@ -195,8 +195,8 @@ class VanStore {
     if (!existing) {
       this.db.prepare(`
         INSERT INTO vans (van_id, name, driver_name, driver_pin, is_live)
-        VALUES (?, ?, ?, ?, 1)
-      `).run(id, `School Van ${id}`, String(driverName || 'Driver').trim(), pin);
+        VALUES (?, ?, ?, ?, ?)
+      `).run(id, `School Van ${id}`, String(driverName || 'Driver').trim(), pin, defaultLive ? 1 : 0);
       return;
     }
 
@@ -281,17 +281,7 @@ class VanStore {
 
   replaceStops(vanId, driverPin, stops) {
     const id = normalizeVanId(vanId);
-    const existing = this.db.prepare('SELECT van_id, driver_pin FROM vans WHERE van_id = ?').get(id);
-    if (!existing) {
-      const err = new Error('Van not found');
-      err.statusCode = 404;
-      throw err;
-    }
-    if (existing.driver_pin !== String(driverPin || '').trim()) {
-      const err = new Error('Invalid driver PIN');
-      err.statusCode = 403;
-      throw err;
-    }
+    this.verifyOrRegisterVanForDriver(id, driverPin, 'Driver', 0);
     if (!Array.isArray(stops)) {
       const err = new Error('stops must be an array');
       err.statusCode = 400;
@@ -312,6 +302,23 @@ class VanStore {
       }
     });
     return this.getStops(id);
+  }
+
+  clearHistory(vanId, driverPin) {
+    const id = normalizeVanId(vanId);
+    const existing = this.db.prepare('SELECT van_id, driver_pin FROM vans WHERE van_id = ?').get(id);
+    if (!existing) {
+      const err = new Error('Van not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    if (existing.driver_pin !== String(driverPin || '').trim()) {
+      const err = new Error('Invalid driver PIN');
+      err.statusCode = 403;
+      throw err;
+    }
+    this.db.prepare('DELETE FROM location_history WHERE van_id = ?').run(id);
+    return id;
   }
 
   close() {

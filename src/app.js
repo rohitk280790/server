@@ -11,7 +11,7 @@ function createTrackerServer({ dbPath } = {}) {
   app.use(express.json());
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (req.method === 'OPTIONS') {
       res.sendStatus(204);
@@ -237,8 +237,21 @@ function createTrackerServer({ dbPath } = {}) {
 
   app.put('/api/vans/:vanId/stops', (req, res) => {
     try {
-      const stops = store.replaceStops(req.params.vanId, req.body?.driverPin, req.body?.stops);
-      res.json({ vanId: normalizeVanId(req.params.vanId), stops });
+      const vanId = normalizeVanId(req.params.vanId);
+      const stops = store.replaceStops(vanId, req.body?.driverPin, req.body?.stops);
+      broadcastToVan(vanId, { type: 'van_stops', vanId, stops });
+      res.json({ vanId, stops });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/vans/:vanId/history', (req, res) => {
+    try {
+      const pin = req.body?.driverPin ?? req.query?.driverPin;
+      const vanId = store.clearHistory(req.params.vanId, pin);
+      broadcastToVan(vanId, { type: 'trail_cleared', vanId });
+      res.json({ vanId, cleared: true });
     } catch (err) {
       res.status(err.statusCode || 400).json({ error: err.message });
     }

@@ -194,8 +194,24 @@
       </div>
 
       <div class="card">
-        <strong>Route Stops</strong>
+        <div class="row" style="align-items: center;">
+          <strong>Route Path &amp; Stops</strong>
+          <button id="editRouteBtn" class="secondary" type="button">Edit Path</button>
+        </div>
         <div id="stopsList" class="label">No stops configured.</div>
+        <div id="routeEditor" style="display:none; flex-direction:column; gap:0.5rem; margin-block-start:0.5rem;">
+          <span class="label" style="font-size:0.82rem;">Click on the map to add stops in order:</span>
+          <div id="draftStopsList" style="display:flex; flex-direction:column; gap:0.35rem;"></div>
+          <div class="row">
+            <input id="routePinInput" type="password" value="1234" placeholder="Driver PIN" style="inline-size:100%;" />
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+            <button id="saveRouteBtn" type="button">Save Route Path</button>
+            <button id="clearDraftBtn" class="secondary" type="button">Clear Stops</button>
+            <button id="clearTrailBtn" class="secondary" type="button">Clear Driven Trail</button>
+          </div>
+          <span id="routeSaveMsg" class="label" style="font-size:0.82rem;"></span>
+        </div>
       </div>
 
       <div class="card">
@@ -223,6 +239,10 @@
     let selectedVanId = 'VAN-101';
     let ws = null;
     let simTimer = null;
+    let editingRoute = false;
+    let draftStops = [];
+    let draftLine = L.polyline([], { color: '#ef4444', weight: 4, dashArray: '6, 8' }).addTo(map);
+    let draftMarkers = [];
 
     const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 
@@ -242,6 +262,7 @@
       for (const entry of vanLayers.values()) {
         if (entry.marker) map.removeLayer(entry.marker);
         if (entry.trailLine) map.removeLayer(entry.trailLine);
+        if (entry.routeLine) map.removeLayer(entry.routeLine);
         entry.stopMarkers.forEach((m) => map.removeLayer(m));
       }
       vanLayers.clear();
@@ -256,7 +277,8 @@
         van: null,
         stops: [],
         marker: null,
-        trailLine: L.polyline([], { color, weight: 4, opacity: 0.78 }).addTo(map),
+        trailLine: L.polyline([], { color, weight: 4, opacity: 0.8 }).addTo(map),
+        routeLine: L.polyline([], { color: '#10b981', weight: 4, dashArray: '8, 8', opacity: 0.85 }).addTo(map),
         stopMarkers: []
       };
       vanLayers.set(vanId, entry);
@@ -352,7 +374,9 @@
       entry.stops = stops || [];
       entry.stopMarkers.forEach((m) => map.removeLayer(m));
       entry.stopMarkers = [];
+      const routePts = [];
       entry.stops.forEach((stop) => {
+        routePts.push([stop.lat, stop.lng]);
         const marker = L.circleMarker([stop.lat, stop.lng], {
           radius: 7,
           color: '#1e293b',
@@ -362,7 +386,120 @@
         }).addTo(map).bindPopup(`${entry.vanId} • Stop ${stop.seq}: ${stop.name}`);
         entry.stopMarkers.push(marker);
       });
+      entry.routeLine.setLatLngs(routePts);
     }
+
+    function renderDraftStops() {
+      draftMarkers.forEach((m) => map.removeLayer(m));
+      draftMarkers = [];
+      draftLine.setLatLngs(editingRoute ? draftStops.map((s) => [s.lat, s.lng]) : []);
+
+      const list = document.getElementById('draftStopsList');
+      list.innerHTML = '';
+      if (!editingRoute) return;
+
+      draftStops.forEach((stop, idx) => {
+        const row = document.createElement('div');
+        row.style.display = 'flex';
+        row.style.gap = '0.35rem';
+        row.style.alignItems = 'center';
+
+        const input = document.createElement('input');
+        input.value = stop.name;
+        input.style.flex = '1';
+        input.style.minInlineSize = '0';
+        input.addEventListener('input', () => {
+          stop.name = input.value;
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'secondary';
+        delBtn.textContent = '×';
+        delBtn.addEventListener('click', () => {
+          draftStops.splice(idx, 1);
+          renderDraftStops();
+        });
+
+        row.appendChild(input);
+        row.appendChild(delBtn);
+        list.appendChild(row);
+
+        const m = L.circleMarker([stop.lat, stop.lng], {
+          radius: 7,
+          color: '#991b1b',
+          fillColor: '#ef4444',
+          fillOpacity: 0.9,
+          weight: 2
+        }).addTo(map).bindTooltip(`${idx + 1}. ${stop.name}`);
+        draftMarkers.push(m);
+      });
+    }
+
+    map.on('click', (ev) => {
+      if (!editingRoute) return;
+      draftStops.push({
+        name: `Stop ${draftStops.length + 1}`,
+        lat: ev.latlng.lat,
+        lng: ev.latlng.lng
+      });
+      renderDraftStops();
+    });
+
+    document.getElementById('editRouteBtn').addEventListener('click', () => {
+      editingRoute = !editingRoute;
+      document.getElementById('editRouteBtn').textContent = editingRoute ? 'Done Editing' : 'Edit Path';
+      document.getElementById('routeEditor').style.display = editingRoute ? 'flex' : 'none';
+      document.getElementById('routeSaveMsg').textContent = '';
+      if (editingRoute) {
+        const entry = vanLayers.get(selectedVanId);
+        draftStops = (entry?.stops || []).map((s) => ({ name: s.name, lat: s.lat, lng: s.lng }));
+      }
+      renderDraftStops();
+    });
+
+    document.getElementById('clearDraftBtn').addEventListener('click', () => {
+      draftStops = [];
+      renderDraftStops();
+    });
+
+    document.getElementById('saveRouteBtn').addEventListener('click', async () => {
+      const msgEl = document.getElementById('routeSaveMsg');
+      const pin = document.getElementById('routePinInput').value.trim();
+      const payloadStops = draftStops.map((s, idx) => ({
+        seq: idx + 1,
+        name: s.name.trim() || `Stop ${idx + 1}`,
+        lat: s.lat,
+        lng: s.lng
+      }));
+      const res = await fetch(`/api/vans/${encodeURIComponent(selectedVanId)}/stops`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverPin: pin, stops: payloadStops })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msgEl.textContent = data.error || 'Failed to save route';
+        return;
+      }
+      msgEl.textContent = `Saved ${data.stops.length} stop(s) for ${selectedVanId}.`;
+      editingRoute = false;
+      document.getElementById('editRouteBtn').textContent = 'Edit Path';
+      document.getElementById('routeEditor').style.display = 'none';
+      renderDraftStops();
+    });
+
+    document.getElementById('clearTrailBtn').addEventListener('click', async () => {
+      const msgEl = document.getElementById('routeSaveMsg');
+      const pin = document.getElementById('routePinInput').value.trim();
+      const res = await fetch(`/api/vans/${encodeURIComponent(selectedVanId)}/history`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverPin: pin })
+      });
+      const data = await res.json();
+      msgEl.textContent = res.ok ? `Cleared driven trail for ${selectedVanId}.` : (data.error || 'Failed');
+    });
 
     function connectWs(vanIds) {
       if (ws) ws.close();
@@ -387,6 +524,15 @@
           renderVan(msg.van, true);
         } else if (msg.type === 'van_status') {
           renderVan(msg.van, false);
+        } else if (msg.type === 'van_stops') {
+          const entry = ensureVanEntry(msg.vanId);
+          renderStops(entry, msg.stops || []);
+          if (msg.vanId === selectedVanId && entry.van) {
+            renderSelectedDetails(entry.van, entry.stops);
+          }
+        } else if (msg.type === 'trail_cleared') {
+          const entry = vanLayers.get(msg.vanId);
+          if (entry) entry.trailLine.setLatLngs([]);
         }
       });
     }
